@@ -40,6 +40,9 @@ import { run, tryCapture } from './lib/exec.ts';
 import * as git from './lib/git.ts';
 import { bool, publishInputs as inputs } from './lib/inputs.ts';
 
+/** How long step 7 waits for a successful publish to become visible on the registry. */
+const REGISTRY_WAIT_MS = 10 * 60_000;
+
 interface Plan {
   name: string;
   version: string;
@@ -163,10 +166,18 @@ if (isPublished()) {
 // The same rule the build job follows, for the same reason: a publish that
 // reports success and did not land is a class of failure these packages have
 // already met. This asks the registry what it has.
+//
+// It asks more than once. The registry is eventually consistent: the first
+// release through here, @tselect/countries@2.0.0, was accepted and became
+// visible about two minutes later, and a single immediate check failed a
+// release that had in fact succeeded. So poll with a growing delay for up to
+// REGISTRY_WAIT_MS before calling it a failure.
 // ---------------------------------------------------------------------------
 core.assert(
-  isPublished(),
-  `pnpm publish reported success but the registry does not serve ${plan.name}@${plan.version}`,
+  waitForRegistry(),
+  `pnpm publish reported success but the registry still does not serve ${plan.name}@${plan.version} ` +
+    `after ${REGISTRY_WAIT_MS / 60_000} minutes. Check npmjs.com before re-running: if it has appeared since, ` +
+    'the release is complete; if not, re-running resumes it.',
 );
 
 core.info(`✓ ${plan.name}@${plan.version} is live.`);
@@ -239,6 +250,30 @@ function writeVersion(version: string): void {
 }
 
 /** Whether the registry serves the version being released. See `publish-plan.ts`. */
+/** Polls `isPublished` with a growing delay until it is true or REGISTRY_WAIT_MS has passed. */
+function waitForRegistry(): boolean {
+  const deadline = Date.now() + REGISTRY_WAIT_MS;
+  let delay = 5_000;
+  for (let attempt = 1; ; attempt++) {
+    if (isPublished()) {
+      return true;
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) {
+      return false;
+    }
+    const wait = Math.min(delay, remaining);
+    core.info(`Not on the registry yet (attempt ${attempt}); checking again in ${Math.round(wait / 1000)}s.`);
+    sleep(wait);
+    delay = Math.min(delay * 2, 60_000);
+  }
+}
+
+/** Blocks the thread. The script is synchronous end to end, so there is no event loop to yield to. */
+function sleep(ms: number): void {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
 function isPublished(): boolean {
   return (
     (tryCapture('pnpm', ['view', `${plan.name}@${plan.version}`, 'version']) ?? '').trim() !== ''

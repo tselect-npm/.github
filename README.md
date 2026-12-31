@@ -637,7 +637,7 @@ whether a tarball exists to upload.
 ### The wrapper is pinned to an immutable version tag
 
 `ci.yml` and `publish.yml` reference the action as
-`tselect-npm/.github/actions/run-ci-script@v1.2.0` — a full
+`tselect-npm/.github/actions/run-ci-script@v1.4.0` — a full
 `owner/repo/path@ref` at an **immutable** tag, bumped in the same commit that
 then receives that tag. Both workflows move together: they ship from one
 repository, so a wrapper change is released once and every reference to it goes
