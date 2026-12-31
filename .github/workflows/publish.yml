@@ -166,7 +166,7 @@ jobs:
           # computed from, so the script also asserts this rather than trusting it.
           fetch-depth: 0
 
-      - uses: tselect-npm/.github/actions/run-ci-script@v1.2.0
+      - uses: tselect-npm/.github/actions/run-ci-script@v1.4.0
         id: plan
         with:
           script: publish-plan.ts
@@ -219,7 +219,7 @@ jobs:
       # registry literally, failing before OIDC was ever tried (pnpm#11513, fixed
       # in 11.1.3). The default registry is npmjs.org anyway, so the safest .npmrc
       # is the one that does not exist.
-      - uses: tselect-npm/.github/actions/run-ci-script@v1.2.0
+      - uses: tselect-npm/.github/actions/run-ci-script@v1.4.0
         with:
           script: publish.ts
           node-version: ${{ inputs.node-version }}
