@@ -178,6 +178,8 @@ jobs:
       dry-run: ${{ inputs.dry-run }}
       dist-tag: ${{ inputs.dist-tag }}
       since-ref: ${{ inputs.since-ref }}
+    secrets:
+      release-token: ${{ secrets.RELEASE_TOKEN }}   # an admin's PAT; see below
 ```
 
 Every dispatch input is forwarded rather than left to the reusable workflow's
@@ -316,9 +318,9 @@ Two of its fields are the whole access-control story:
 * `deployment_branch_policy` — the environment, and with it the OIDC token, is
   not handed to a job running from an unprotected branch.
 
-`prevent_self_review: true` means whoever starts a release cannot approve it, so
-**the shortlist needs at least two people to be workable.** Drop it to `false` for
-a one-maintainer package, knowingly.
+The shortlist is one person, so `prevent_self_review` is **`false`**, knowingly:
+with it on, whoever starts a release cannot approve it, and a one-person shortlist
+could never release. Turn it back on the day a second reviewer joins.
 
 > **What this does and does not restrict.** GitHub has no way to limit who may
 > *trigger* a `workflow_dispatch` — anyone with write access can start a release.
@@ -329,11 +331,10 @@ a one-maintainer package, knowingly.
 > tag and the commits behind them are on screen before the approval is requested,
 > instead of the reviewer signing a blank cheque.
 
-Replace the placeholder id, then apply it per repo — the ids are numeric, not
-logins:
+The reviewer is a numeric user id, not a login (`gh api /users/<login> --jq .id`).
+Apply it per repo:
 
 ```bash
-gh api /orgs/tselect-npm/teams/<slug> --jq .id      # or /users/<login>
 gh api -X PUT repos/tselect-npm/<repo>/environments/npm-publish \
   --input environments/npm-publish.json
 ```
@@ -363,15 +364,25 @@ shortlist are what cover that; provenance covers the build, not the source.
 ### The release commit needs a ruleset bypass
 
 The publish job pushes a `:bookmark: X.Y.Z` commit straight to the release
-branch, which `pr-required` forbids. That is why the GitHub Actions app is listed
-as a bypass actor in [`pr-required.json`](rulesets/pr-required.json) — see
-[Rulesets](#rulesets) for why that is the only bypass in the four. Two
-consequences worth knowing:
+branch, which `pr-required` and `ci-required` both forbid. `GITHUB_TOKEN` cannot
+get past them — the GitHub Actions app cannot be a bypass actor here (see
+[Rulesets](#rulesets)) — so the push uses an admin's token instead:
 
-* A push authenticated with `GITHUB_TOKEN` does **not** trigger workflows, so the
-  release commit will not start a CI run of its own. Nothing loops.
-* The bypass is scoped to that app, not to a person, and the only workflow that
-  uses it is this one — every other path to `main` is still a pull request.
+* Both rulesets list the **repository admin role** as a bypass actor.
+* Each repo carries a **`RELEASE_TOKEN`** secret: a fine-grained PAT owned by an
+  admin, scoped to that one repository, with *Contents: read and write* and
+  nothing else. The caller passes it as `release-token`; the publish job checks
+  out with it, so the push authenticates as the admin. Unset, it falls back to
+  `GITHUB_TOKEN`, which gets a plan and a dry run through but not a release.
+* Being a PAT push, the release commit **does** trigger workflows: it gets a CI
+  run of its own. Nothing loops, since that run does not publish.
+
+```bash
+gh secret set RELEASE_TOKEN -R tselect-npm/<repo>   # prompts; never paste it in a chat
+```
+
+Rotate the PAT before it expires, or the next release fails at the push — after
+the approval, before the publish, so nothing is half-released.
 
 ---
 
@@ -410,14 +421,23 @@ once means turning off the PR requirement and the CI gate at the same time. Spli
 one-per-file, each protection is disabled and re-enabled on its own, and the
 repo's rules list reads as four named lines rather than one opaque entry.
 
-That granularity is the reason **`bypass_actors` carries no human**. A standing
-`OrganizationAdmin` bypass would make every rule advisory for the only person who
-pushes here, which is the same as not having them. The escape hatch is to set that
-one ruleset to **Disabled**, do the thing, and set it back — visible in the
-ruleset's history, unlike a silent bypass.
+For anything other than a release, the escape hatch is to set that one ruleset to
+**Disabled**, do the thing, and set it back — visible in the ruleset's history.
 
-`bypass_actors` is empty in all four files, and — this is a constraint rather
-than a choice — **it cannot contain the GitHub Actions app**. `pr-required` used
+**`pr-required` and `ci-required` let the repository admin role bypass**
+(`RepositoryRole` `5`, mode `always`); the other two have no bypass. This was
+chosen on 2026-12-31 to let releases push their `:bookmark:` commit (see [The
+release commit needs a ruleset bypass](#the-release-commit-needs-a-ruleset-bypass)),
+and it reverses an earlier position, recorded here so the trade is not forgotten:
+a standing admin bypass makes both rules **advisory for the only person who pushes
+here** — a direct push to `main` or a merge over red CI succeeds, and the UI asks
+only for a click. The discipline that the rules used to enforce is now a habit.
+The alternative that keeps humans out — a dedicated GitHub App installed on the
+org, which *can* be a bypass actor, minting a short-lived token in the release
+job — was considered and passed over for the simpler PAT setup.
+
+Whatever else is listed, **`bypass_actors` cannot contain the GitHub Actions
+app** — a constraint, not a choice. `pr-required` used
 to declare the app (`15368`) so that [`publish.yml`](.github/workflows/publish.yml)
 could push its `:bookmark: X.Y.Z` release commit straight to the default branch.
 The API refuses it:
@@ -432,12 +452,8 @@ and first-party GitHub Actions is not one — `GET /orgs/tselect-npm/installatio
 lists only third-party apps. The declaration was therefore never in effect on any
 repo, which is why `url` and `thrown` were both found with an empty
 `bypass_actors` despite the file saying otherwise. It has been removed so that
-the checked-in state is the state that can exist.
-
-Recorded for whenever publishing comes up: with `pr-required` active and no
-bypass, the release job's direct push to `main` is rejected. The options at that
-point are to have the workflow open a PR instead, push with a token belonging to
-an actor that *can* bypass, or disable the ruleset for the length of a release.
+the checked-in state is the state that can exist. That constraint is what the
+admin bypass above works around.
 
 ### Applying
 

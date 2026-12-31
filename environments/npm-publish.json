@@ -1,10 +1,10 @@
 {
   "wait_timer": 0,
-  "prevent_self_review": true,
+  "prevent_self_review": false,
   "reviewers": [
     {
-      "type": "Team",
-      "id": 0
+      "type": "User",
+      "id": 1891041
     }
   ],
   "deployment_branch_policy": {
