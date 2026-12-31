@@ -125,10 +125,12 @@ if (git.tagExists(plan.tag)) {
 // ---------------------------------------------------------------------------
 // 5. Push both, or neither.
 //
-// This is the step that needs the GitHub Actions app listed as a bypass actor on
-// the `pr-required` ruleset: `main` requires a pull request, and this pushes a
-// commit straight to it. A push authenticated with GITHUB_TOKEN does not trigger
-// workflows, so the release commit will not start a CI run of its own.
+// `main` requires a pull request and passing checks, and this pushes a commit
+// straight to it. GITHUB_TOKEN cannot get past that — the GitHub Actions app
+// cannot be a ruleset bypass actor in this organization — so the checkout
+// authenticates with the `release-token` secret, an admin's PAT, and the admin
+// role is the bypass actor on `pr-required` and `ci-required`. Being a PAT push,
+// it does trigger workflows: the release commit gets a CI run of its own.
 // ---------------------------------------------------------------------------
 core.group(`Push ${inputs['release-branch']} and ${plan.tag}`, () => {
   git.pushAtomic(inputs['release-branch'], plan.tag);

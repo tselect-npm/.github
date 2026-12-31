@@ -115,6 +115,18 @@ on:
         type: string
         default: '4.23.12'
 
+    secrets:
+      release-token:
+        description: >-
+          Token the release commit and tag are pushed with. `main` is guarded by
+          the `pr-required` and `ci-required` rulesets, and GITHUB_TOKEN cannot
+          bypass them: the GitHub Actions app cannot be a bypass actor in this
+          organization. Both rulesets let the repository admin role bypass, so
+          this is a fine-grained PAT owned by an admin, scoped to the one
+          repository with Contents: read and write. Falls back to GITHUB_TOKEN when
+          unset, which gets the plan and a dry run through but not a real push.
+        required: false
+
 # Least privilege by default; the publish job widens its own. The plan job reads
 # the repository and the registry and writes to neither.
 permissions:
@@ -193,6 +205,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          # The push authenticates with whatever this writes into the remote
+          # config, so this token is the one that has to get past the rulesets.
+          # See the `release-token` secret above.
+          token: ${{ secrets.release-token || github.token }}
           # Left at the default `true`: the push needs the credentials this
           # writes into the remote URL.
           persist-credentials: true
